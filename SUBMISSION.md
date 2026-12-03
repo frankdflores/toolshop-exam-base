@@ -104,20 +104,49 @@ List **each** problem separately. Categories: Selector · Synchronization · Ass
 
 | ID | Line(s) | Category | Problem found | Why it can make the test fail (risk) | Severity (High/Medium/Low) |
 |---|---|---|---|---|---|
-| P01 | `<n>` | `<category>` | `<what is wrong>` | `<concrete consequence>` | `<...>` |
-| P02 | | | | | |
-| P03 | | | | | |
-| P04 | | | | | |
-| P05 | | | | | |
-| P06 | | | | | |
-| P07 | | | | | |
-| P08 | | | | | |
+| P01 | 10 | Selector | `button.btn-secondary` is a Bootstrap style class, not an identifier. On the home page it matches **2** buttons: the "Filters" toggle (`data-test="filters"`) and Search (`data-test="search-submit"`) | **Fails today:** strict mode violation at `click()`. Any new button that uses the same theme class breaks it again. If Playwright were non-strict, it would click "Filters" and never search | High |
+| P02 | 9 | Selector | `input.form-control` is a generic Bootstrap class that every text input on the site uses (search, login, address, quantity…) | Unique on the home page only by chance (count = 1). A new input (newsletter, header search) causes a strict mode violation or types `Pliers` in the wrong field | High |
+| P03 | 14 | Selector | `.card` + `.first()` selects by **position** and style class, not by the product name `Pliers` | The first card is "Combination Pliers", which is **out of stock**: its `add-to-cart` button is `disabled`, so line 18 times out. Any change to sort order, stock or the catalogue changes which product the test opens | High |
+| P04 | 12, 16, 20 | Synchronization | Fixed sleeps with `waitForTimeout(3000/2000/2000)` instead of waiting for a UI state or network response | +7 s on every run even when the page is ready. When the API is slower than the sleep, the next step acts on stale state (P05). Playwright's auto-waiting is bypassed | High |
+| P05 | 14 | Synchronization | There is no wait for the search **results** before clicking. The home page already shows 9 `.card` elements before the search finishes | If the search response arrives after the 3 s sleep, `.card.first()` clicks a home page product instead of a search result. The test then validates the wrong product without noticing | High |
+| P06 | 22–23 | Assertion | `expect(await locator.textContent()).toBe('1')` reads the badge **once** and asserts on a plain string. It is not a web-first assertion and does not retry | The cart badge updates asynchronously after the add-to-cart API call. If it is not rendered yet, `textContent()` returns `null`/old text and the test fails (or passes on a stale value). `toHaveText('1')` retries until it matches | High |
+| P07 | 22–23 | Coverage | Only the cart **badge count** is checked. The test never opens the cart to check the product name, quantity and price | REQ-1 ("product, quantity and price shown in the cart are correct") is not covered. A wrong product or wrong price in the cart would still pass | High |
+| P08 | 7–18 | Assertion / Coverage | No intermediate assertions: home page loaded, `Searched for: Pliers` shown, the right product page opened, the "Product added to shopping cart." toast | When something breaks, the failure appears steps later with a misleading message (as in P03: the timeout on line 18 hides that the wrong product was opened) | Medium |
+| P09 | 7 | Configuration | Absolute URL `https://practicesoftwaretesting.com/` hardcoded instead of `page.goto('/')` with `baseURL` from `playwright.config.ts` / `.env` | The test cannot run against another environment (local, staging) without editing code. It ignores `BASE_URL` | Medium |
+| P10 | 9 | Configuration / Data | Test data inline (`'Pliers'`, `'1'`) and no expected price at all. Nothing comes from a dataset or the API | The expected values cannot be reused or changed in one place. The price cannot be validated deterministically | Medium |
+| P11 | 9, 10, 18, 22 | Selector | No locator uses the app's test contract. Toolshop exposes `data-test` (`search-query`, `search-submit`, `add-to-cart`, `cart-quantity`), and `testIdAttribute` is not set in the config | CSS/ID selectors are tied to styling and markup, so a redesign breaks them. `getByTestId` / `getByRole` are stable and readable | Medium |
+| P12 | 6–24 | Structure / Maintainability | One flat test: no TC ID in the title, no `test.step()`, no Page Object, locators repeated inline, no `describe` | Reports are hard to read and trace to REQ-1. Every UI change must be fixed in each test that copies these selectors | Low |
 
-**Result of running the initial script** (`npm run test:legacy`):
+**Result of running the initial script** (`npm run test:legacy`, 2026-12-03, Chromium):
 
 ```text
-<paste the output summary here: passed / failed, error message>
+Running 1 test using 1 worker
+
+  ✘  1 [chromium] › tests/legacy/initial-script.spec.ts:6:1 › User can add a product to cart (3.0s)
+
+  1) [chromium] › tests/legacy/initial-script.spec.ts:6:1 › User can add a product to cart
+
+    Error: locator.click: Error: strict mode violation: locator('button.btn-secondary') resolved to 2 elements:
+        1) <button type="button" data-test="filters" ... class="btn btn-secondary d-block d-md-none btn-block mb-3">…</button>
+           aka locator('button').filter({ hasText: 'Filters' })
+        2) <button type="submit" data-test="search-submit" class="btn btn-secondary">Search </button>
+           aka locator('[data-test="search-submit"]')
+
+       9 |   await page.locator('input.form-control').fill('Pliers');
+    > 10 |   await page.locator('button.btn-secondary').click();
+      11 |
+      12 |   await page.waitForTimeout(3000);
+
+        at tests/legacy/initial-script.spec.ts:10:46
+
+  1 failed
+    [chromium] › tests/legacy/initial-script.spec.ts:6:1 › User can add a product to cart
 ```
+
+**Summary:** 0 passed / 1 failed. The test stops at **line 10** (P01, strict mode violation).
+Even with that fixed, a manual check of the live site shows it would still fail at **line 18**.
+`.card.first()` opens "Combination Pliers", which is out of stock, so `#btn-add-to-cart` is
+disabled and the click times out (P03).
 
 ---
 
