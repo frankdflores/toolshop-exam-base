@@ -277,58 +277,68 @@ initial script or from your implementation.
 **T1. Auto-waiting.** Which checks (*actionability checks*) does Playwright run before executing
 a `click()`? Why does that make `waitForTimeout()` unnecessary?
 
-> Answer:
+> Answer: Before `click()` Playwright waits until the element is attached, visible, stable, enabled and receives events, retrying until the timeout.
+> So it waits exactly as long as needed; a fixed sleep is too short (flaky, P05) or wasted time (+7 s in the legacy script, P04).
 
 **T2. Web-first assertions.** What is the difference between
 `expect(await locator.textContent()).toBe('1')` and `await expect(locator).toHaveText('1')`?
 Which one reduces flakiness, and why?
 
-> Answer:
+> Answer: `expect(await textContent())` reads the badge once and compares a plain string, so it fails if the cart API has not updated it yet.
+> `await expect(locator).toHaveText('1')` re-queries and retries until it matches, which removes that race (P06) and reduces flakiness.
 
 **T3. Locators.** Rank from most to least recommended and justify:
 `locator('.card').first()` · `getByRole('button', { name: 'Add to cart' })` ·
 `getByTestId('add-to-cart')` · `locator('//div[3]/button')`.
 When is it acceptable to use CSS or XPath?
 
-> Answer:
+> Answer: 1) `getByTestId('add-to-cart')` (explicit test contract) 2) `getByRole(...)` (user-facing, but changes with text/language) 3) `.card.first()` (style + position, opened an out-of-stock product, P03) 4) `//div[3]/button` (breaks on any DOM change).
+> CSS/XPath only when there is no test id, role, label or placeholder, scoped as narrowly as possible and justified with a comment.
 
 **T4. Strict mode.** What is a *strict mode violation* in Playwright? Explain why it happens when
 running the initial script and how you fixed it.
 
-> Answer:
+> Answer: A locator matches more than one element for an action that needs exactly one, so Playwright throws instead of guessing.
+> `button.btn-secondary` matched "Filters" and "Search" (P01); fixed with `getByTestId('search-submit')` and an exact-name filter for the product.
 
 **T5. Network vs. UI synchronization.** When would you use `page.waitForResponse()` and when a
 UI assertion (`toBeVisible`, `toHaveURL`, `toHaveCount`)? Give an example in Toolshop.
 
-> Answer:
+> Answer: `waitForResponse()` when the UI renders from an API call: the search (`QUERY /products/search`) and opening the cart (`GET /carts/{id}`) in `HomePage`/`BasePage`.
+> UI assertions for what the user sees afterwards: `toHaveText('Searched for: Pliers')`, `toHaveURL(/\/checkout$/)`, `toHaveCount(1)` on the cart rows.
 
 **T6. Page Object Model.** What should a Page Object contain and what should it not contain (for
 example, assertions)? What concrete benefit does it give if the cart UI changes?
 
-> Answer:
+> Answer: Locators (as getters) and user actions for one screen (`submitSearch()`, `addToCart()`, `openCart()`); no `expect()`, test data or test flow.
+> If the cart UI changes, only `CartPage.ts` is updated and TC01/TC02 keep working unchanged.
 
 **T7. Fixtures.** What advantage do Playwright *fixtures* have over `beforeEach`/`afterEach`?
 Describe a fixture with *setup* and *teardown* that would be useful for these tests (for example,
 for the cart).
 
-> Answer:
+> Answer: Fixtures are created on demand, typed and composable, with setup and teardown in one function around `use()`; `beforeEach` runs for every test whether needed or not.
+> E.g. `cartWithProduct`: setup creates a cart and adds the product via the API and yields the cart id; teardown deletes it with `DELETE /carts/{id}`.
 
 **T8. Independence and test data.** Everyone uses the same `customer@…` account and tests run in
 parallel (`fullyParallel: true`). What risk does this create for the cart and the checkout? Why
 should the expected price and the credentials not be *hardcoded* in the test, and where would you
 get the expected price from deterministically?
 
-> Answer:
+> Answer: Parallel tests on the same account share the cart and orders, so one test can change another's cart or totals, and invoices pile up.
+> A hardcoded price breaks when the catalogue changes and hardcoded credentials leak; the price comes from `GET /products/search?q=Pliers` (`product` fixture), credentials from `.env`.
 
 **T9. API for setup.** How would you use the Toolshop API (Swagger) to make TC02 faster and more
 stable? Which part of the flow must still be validated through the UI?
 
-> Answer:
+> Answer: Log in with `POST /users/login` and inject the token, then create the cart with `POST /carts` + `POST /carts/{id}`, skipping the login and search UI.
+> The checkout itself must still go through the UI: cart contents, address, payment and the order confirmation with the invoice number.
 
 **T10. Responsible AI usage.** Name two risks of accepting AI-generated automation code without
 review, and how you detected or mitigated them in this exam.
 
-> Answer:
+> Answer: 1) Code that looks right but does not match the real app (the AI assumed a `?q=` search URL and a text `country` field), caught by running the tests and probing the DOM/network.
+> 2) Unstable hardcoded data and over-scope (hardcoded "Pliers" went out of stock; coding during §2.1), mitigated with API discovery, review, and `// AI-ADJUSTMENT` notes.
 
 ---
 
