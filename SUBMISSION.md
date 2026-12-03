@@ -158,19 +158,56 @@ One row per problem in table 1.2 (same ID).
 
 | ID | Recommended technical solution | Playwright API / technique | Where it is applied (file:line) |
 |---|---|---|---|
-| P01 | `<how you solve it>` | `<e.g. getByPlaceholder, expect().toBeVisible(), waitForResponse>` | `<tests/cart/TC01-...spec.ts:NN>` |
-| P02 | | | |
-| P03 | | | |
-| P04 | | | |
-| P05 | | | |
-| P06 | | | |
-| P07 | | | |
-| P08 | | | |
+> The code is not written yet. The last column names the planned file and member. Line numbers
+> will be added after the implementation (§2.2).
+
+| ID | Recommended technical solution | Playwright API / technique | Where it is applied (file:line) |
+|---|---|---|---|
+| P01 | Find the Search button by its test id, not by the Bootstrap class. The `data-test` value is unique, so there is no strict mode violation | `getByTestId('search-submit')` (with `testIdAttribute: 'data-test'`) | `src/pages/HomePage.ts` → `searchSubmit` |
+| P02 | Find the search box by its test id, so it cannot match any other `form-control` input | `getByTestId('search-query')`, then `fill()` + `toHaveValue('Pliers')` | `src/pages/HomePage.ts` → `searchInput` |
+| P03 | Pick the product by its **exact name** instead of by position. The test opens "Pliers", never "Combination Pliers" | `getByTestId('product-name').filter({ hasText: /^\s*Pliers\s*$/ })` + `toHaveText('Pliers')` on the product page | `src/pages/HomePage.ts` → `productByName()` · `tests/cart/TC01-search-and-add-to-cart.spec.ts` (step 4) |
+| P04 | Remove every `waitForTimeout`. Wait on a network response or a UI state, and let Playwright's auto-waiting handle the clicks | `page.waitForResponse()`, `expect().toBeVisible()` / `toHaveURL()` / `toHaveText()` | `src/pages/HomePage.ts` → `submitSearch()` · TC01 + TC02 specs (every step) |
+| P05 | Wait for the **search results**, not for a fixed time. First wait for the `/products/search?q=Pliers` response, then check the caption and the card list before clicking | `waitForResponse(r => r.url().includes('/products/search'))` + `expect(searchCaption).toHaveText('Searched for: Pliers')` + `expect(productNames).toHaveText(searchResults)` | `src/pages/HomePage.ts` → `submitSearch()` · `tests/cart/TC01-search-and-add-to-cart.spec.ts` (step 3) |
+| P06 | Replace the one-time read with a web-first assertion that retries until the badge updates | `await expect(page.getByTestId('cart-quantity')).toHaveText('1')` | `src/pages/BasePage.ts` → `cartBadge` · TC01 step 5, TC02 step 3 |
+| P07 | Open the cart and check product, quantity, unit price, line price and total. Expected prices come from the API, not from a literal | `getByTestId('nav-cart').click()`, `toHaveURL(/\/checkout/)`, `toHaveCount(1)`, `toHaveText()` on `product-title`, `product-quantity`, `product-price`, `line-price`, `cart-total` | `src/pages/CartPage.ts` · `tests/cart/TC01-search-and-add-to-cart.spec.ts` (steps 6–7) |
+| P08 | Add one assertion after **every** step, so a failure shows the step that broke. Group the actions with `test.step()` | `test.step()` + `toBeVisible()`, `toHaveText()`, `toHaveURL()` (home loaded, caption, product page, toast, cart) | `tests/cart/TC01-search-and-add-to-cart.spec.ts` · `tests/checkout/TC02-checkout-authenticated-user.spec.ts` |
+| P09 | Use relative paths. The host comes from `baseURL`, which reads `BASE_URL` from `.env` | `page.goto('/')` through `BasePage.navigate()`; `use.baseURL` in the config | `src/pages/BasePage.ts` → `navigate()` · `playwright.config.ts` (`use.baseURL`) |
+| P10 | Move the reference data into a dataset. Read the expected price from the API before the UI steps. Credentials come only from `.env` | `request.get('/products/search?q=Pliers')` (`APIRequestContext`) inside a fixture; `process.env.CUSTOMER_EMAIL` / `CUSTOMER_PASSWORD` | `src/data/products.ts` · `src/data/productApi.ts` → `getUnitPrice()` · `tests/fixtures.ts` → `unitPrice` |
+| P11 | Use the app's `data-test` contract for every locator. Fall back to role, label or placeholder only when there is no test id | `testIdAttribute: 'data-test'` + `getByTestId()`; `getByRole('alert')` for the toast | `playwright.config.ts` (`use.testIdAttribute`) · all `src/pages/*.ts` |
+| P12 | Split the code into Page Objects, inject them with fixtures, and put each TC in its own spec. Titles start with the TC ID and the flow is split into `test.step()` | `test.extend<Fixtures>()`, `test.describe()`, `test.step()`, POM classes that extend `BasePage` | `src/pages/` · `tests/fixtures.ts` · `tests/cart/TC01-…spec.ts` · `tests/checkout/TC02-…spec.ts` |
 
 **Design decisions** (folder structure, Page Objects, fixtures, data and credential handling):
 
-- `<decision and justification>`
-- `<decision and justification>`
+- **Folder structure.** `src/pages/` holds the Page Objects, `src/data/` holds the test data and
+  the API helper, `tests/fixtures.ts` holds the fixtures, and `tests/{feature}/TC{NN}-{name}.spec.ts`
+  holds the specs. This keeps the fixed spec paths from the exam and splits the code into *where
+  things are* (POM), *what data is used* (data) and *what is verified* (spec).
+- **Page Objects.** There is one class per screen: `HomePage`, `ProductPage`, `CartPage`,
+  `LoginPage` and `CheckoutPage`. Each one extends `BasePage` (`navigate()`, `cartBadge`,
+  `navCart`). Locators are `get` properties, so they are built after `this.page` is set. Page
+  Objects contain locators and actions only, never `expect()`. Assertions stay in the spec, where
+  they map to the expected results in §1.1. If the cart UI changes, only `CartPage.ts` changes.
+- **Fixtures.** `tests/fixtures.ts` extends `test` to inject the Page Objects and the discovered data
+  (`unitPrice`, `searchResults`). Specs import `test`/`expect` from this file. This removes the setup
+  code that each spec would repeat, and each fixture gets a fresh page per test.
+- **Locator strategy.** `testIdAttribute: 'data-test'` is set in `playwright.config.ts`. The order of
+  preference is `getByTestId` → `getByRole` / `getByLabel` / `getByPlaceholder`. CSS is used only
+  when there is no other option, and then with a comment. The product is picked by its exact name,
+  never by position.
+- **Synchronization.** There is no `waitForTimeout`. The search waits for its API response
+  (`waitForResponse`). Everything else uses auto-waiting and web-first assertions (`toHaveURL`,
+  `toHaveText`, `toBeVisible`) after each navigation or action.
+- **Test data.** Reference data (search term, product name, quantity, billing address, payment
+  method) lives in `src/data/products.ts`. The expected price is **never hardcoded**. It is read from
+  `GET /products/search?q=Pliers` at run time and formatted with `toFixed(2)`. Derived values (line
+  price and total) are calculated from it.
+- **Credentials.** They are read from `process.env.CUSTOMER_EMAIL` / `CUSTOMER_PASSWORD`, which
+  `dotenv` loads from `.env` (not committed). There are no literals in the code.
+- **Independence.** Every test gets a new browser context, so each one starts with an empty
+  anonymous cart. TC02 logs in and builds its own cart instead of depending on TC01, so both tests
+  can run alone or with `fullyParallel: true`. The order that TC02 creates on the shared account
+  cannot be deleted through the customer API, so it is accepted and documented as residual state
+  (T8).
 
 ### 2.2 Functional implementation (35%)
 
