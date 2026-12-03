@@ -2,11 +2,11 @@
 
 | Field | Value |
 |---|---|
-| Student | `<full name>` |
-| Date | `<YYYY-MM-DD>` |
-| Branch | `exam/<lastname>-<firstname>` |
+| Student | `Frank Danny Flores Choque` |
+| Date | `2026-12-03` |
+| Branch | `exam/flores-danny` |
 | Pull Request | `<URL of the PR to anaelince/toolshop-exam-base>` |
-| AI tool(s) used | `<none / Claude / Copilot / ChatGPT / Kiro …>` |
+| AI tool(s) used | `Claude` |
 | Guide prompt used | `<none / Guide Prompt 1 / Guide Prompt 2 / both>` |
 
 > Complete **every** section. Delete the `<...>` placeholder text.
@@ -20,41 +20,83 @@
 
 At least 2 TCs: one per requirement. Copy the block for each TC.
 
-#### TC01 — `<title>`
+> Notation: `data-test` ids are written in backticks (e.g. `search-query`). Values in braces
+> (`{unitPrice}`) are **captured** once and reused. Paths are relative to `BASE_URL`.
+> Expected prices are never hardcoded: they come from the API
+> `GET /products/search?q=Pliers` (on 2026-12-03 the product "Pliers" = `12.01`).
+
+#### TC01 — `Search "Pliers" and add it to the cart`
 
 | Field | Content |
 |---|---|
-| Requirement | `REQ-1 Search and cart` |
-| Objective | `<what behavior this TC validates and why it matters>` |
-| Type | `<positive / negative / edge>` |
-| Preconditions | `<required state before starting: user, empty cart, existing product…>` |
-| Test data | `<product, quantity, expected price and where that value comes from>` |
-| Postconditions | `<state the system is left in / cleanup needed>` |
+| Requirement | REQ-1 Search and cart — the product, quantity and price shown in the cart are correct |
+| Objective | Verify that an anonymous user can find "Pliers" with the search, add 1 unit, and see the correct name, quantity, unit price and total in the cart |
+| Type | positive |
+| Priority / Suite | High / smoke |
+| Automation | Automatable — `tests/cart/TC01-search-and-add-to-cart.spec.ts` |
+| Preconditions | P1: anonymous session with an empty cart — provisioned by a fresh browser context (test scope). P2: the product "Pliers" exists in the catalogue — read-only shared reference data, read from the API before the UI steps |
+| Test data | Search term `Pliers` (Reference, dataset) · product name `Pliers` (Reference) · quantity `1` (Reference) · `{unitPrice}` = `price` of the product named exactly `Pliers` in `GET /products/search?q=Pliers` (Reference, API discovery) · `{searchResults}` = the `name` list from the same API call |
+| Postconditions | The cart holds 1 × Pliers only inside this browser context. The context is discarded at the end of the test, so no cleanup is needed and nothing is shared with other tests |
 
 | # | Step (one action) | Expected result (exact and verifiable) |
 |---|---|---|
-| 1 | `<action>` | `<result>` |
-| 2 | `<action>` | `<result>` |
-| 3 | `<action>` | `<result>` |
+| 1 | Open `/` | The search box `search-query` is visible and the cart badge `cart-quantity` is not shown (empty cart) |
+| 2 | Type `Pliers` in `search-query` | `search-query` has the value `Pliers` |
+| 3 | Click Search (`search-submit`) | `search-caption` has the text `Searched for: Pliers`, and the `product-name` cards equal `{searchResults}` (4 products) |
+| 4 | Click the card whose `product-name` is exactly `Pliers` | The URL matches `/product/{id}`, `product-name` = `Pliers`, `unit-price` = `{unitPrice}`, and `quantity` = `1` |
+| 5 | Click Add to cart (`add-to-cart`) | The toast `Product added to shopping cart.` is visible and `cart-quantity` = `1` |
+| 6 | Click the cart icon (`nav-cart`) | The URL is `/checkout` and the cart has exactly 1 row |
+| 7 | Read the cart row | `product-title` = `Pliers`, `product-quantity` = `1`, `product-price` = `${unitPrice}`, `line-price` = `${unitPrice}`, `cart-total` = `${unitPrice}` |
 
-#### TC02 — `<title>`
+#### TC02 — `Authenticated user completes the checkout`
 
 | Field | Content |
 |---|---|
-| Requirement | `REQ-2 Checkout` |
-| Objective | `<...>` |
-| Type | `<...>` |
-| Preconditions | `<...>` |
-| Test data | `<address, payment method, product…>` |
-| Postconditions | `<...>` |
+| Requirement | REQ-2 Checkout — an authenticated user completes the purchase flow from the cart to the order confirmation |
+| Objective | Verify that a logged-in customer can go from a cart with 1 product through sign-in, billing address and payment to an order confirmation with an invoice number |
+| Type | positive |
+| Priority / Suite | High / smoke |
+| Automation | Automatable — `tests/checkout/TC02-checkout-authenticated-user.spec.ts` |
+| Preconditions | P1: the customer is logged in — provisioned through the UI at `/auth/login` with credentials from `.env` (test scope). P2: the cart holds 1 × Pliers — provisioned through the UI (search → add to cart, the same as TC01 steps 1–5) inside the same test, so TC02 does not depend on TC01 |
+| Test data | Email `process.env.CUSTOMER_EMAIL` and password `process.env.CUSTOMER_PASSWORD` (Secret, env — never written in code) · product `Pliers` with `{unitPrice}` from the API (Reference, discovery) · billing address: street `Test street 98`, city `Vienna`, state `Vienna`, country `Austria`, postcode `1010` (Transactional, dataset — only typed if the field is empty) · payment method `Cash on Delivery` (value `cash-on-delivery`) (Reference) |
+| Postconditions | 1 new order/invoice `{invoiceNumber}` exists for the shared customer account and the cart is empty. The customer API cannot delete orders, so this is accepted as a residual state (see the risk in T8). No other data is changed |
 
 | # | Step (one action) | Expected result (exact and verifiable) |
 |---|---|---|
-| 1 | `<action>` | `<result>` |
-| 2 | `<action>` | `<result>` |
-| 3 | `<action>` | `<result>` |
+| 1 | Open `/auth/login` | The `email`, `password` and `login-submit` elements are visible |
+| 2 | Fill `email` and `password` with the env credentials and click `login-submit` | The URL is `/account` and `page-title` = `My account` |
+| 3 | Search `Pliers`, open the product named exactly `Pliers`, and click `add-to-cart` (P2) | The toast `Product added to shopping cart.` is visible and `cart-quantity` = `1` |
+| 4 | Click the cart icon (`nav-cart`) | The URL is `/checkout`, `product-title` = `Pliers`, and `cart-total` = `${unitPrice}` |
+| 5 | Click Proceed to checkout (`proceed-1`) | The sign-in step shows `you are already logged in` (no login form) |
+| 6 | Click Proceed to checkout (`proceed-2`) | The billing address form is visible (`street`, `city`, `state`, `country`, `postal_code`) |
+| 7 | Fill each empty address field with the dataset value and click `proceed-3` | The payment step is visible with the `payment-method` select |
+| 8 | Select `cash-on-delivery` in `payment-method` | `payment-method` has the value `cash-on-delivery` and `finish` is enabled |
+| 9 | Click Confirm (`finish`) | `payment-success-message` = `Payment was successful` |
+| 10 | Click Confirm (`finish`) again | The order confirmation shows `Thanks for your order! Your invoice number is {invoiceNumber}`, where `{invoiceNumber}` matches `/INV-\d+/`, and `cart-quantity` is no longer shown |
 
-<!-- Optional TC03+: negative or edge cases (e.g. quantity > 1, search with no results). -->
+#### TC03 — `Add "Pliers" with quantity 2 to the cart`
+
+| Field | Content |
+|---|---|
+| Requirement | REQ-1 Search and cart — quantity > 1: the cart quantity and price are correct for more than one unit |
+| Objective | Verify that when 2 units of "Pliers" are added in one action, the cart shows quantity 2 and a line total and cart total of exactly 2 × the unit price (no rounding error) |
+| Type | boundary (first value above the default quantity of 1) |
+| Priority / Suite | Medium / regression |
+| Automation | Automatable — can be added as `tests/cart/TC03-add-product-with-quantity-two.spec.ts` |
+| Preconditions | P1: anonymous session with an empty cart — fresh browser context (test scope). P2: the product "Pliers" exists — read-only reference data from the API |
+| Test data | Search term `Pliers` (Reference) · quantity `2` (Reference, boundary) · `{unitPrice}` from `GET /products/search?q=Pliers` (Reference, API discovery) · `{expectedTotal}` = `(2 × {unitPrice}).toFixed(2)` (derived; on 2026-12-03 = `24.02`) |
+| Postconditions | The cart holds 2 × Pliers only inside this browser context. The context is discarded, so no cleanup is needed |
+
+| # | Step (one action) | Expected result (exact and verifiable) |
+|---|---|---|
+| 1 | Open `/` | `search-query` is visible and `cart-quantity` is not shown |
+| 2 | Type `Pliers` in `search-query` | `search-query` has the value `Pliers` |
+| 3 | Click Search (`search-submit`) | `search-caption` = `Searched for: Pliers` |
+| 4 | Click the card whose `product-name` is exactly `Pliers` | `product-name` = `Pliers`, `unit-price` = `{unitPrice}`, and `quantity` = `1` |
+| 5 | Click Increase quantity (`increase-quantity`) once | `quantity` has the value `2` |
+| 6 | Click Add to cart (`add-to-cart`) | The toast `Product added to shopping cart.` is visible and `cart-quantity` = `2` |
+| 7 | Click the cart icon (`nav-cart`) | The URL is `/checkout` and the cart has exactly 1 row |
+| 8 | Read the cart row | `product-title` = `Pliers`, `product-quantity` = `2`, `product-price` = `${unitPrice}`, `line-price` = `${expectedTotal}`, `cart-total` = `${expectedTotal}` |
 
 ### 1.2 Initial script audit (25%)
 
