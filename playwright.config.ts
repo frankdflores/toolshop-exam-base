@@ -19,6 +19,8 @@ export default defineConfig({
   reporter: [['html', { open: 'never' }], ['list']],
   use: {
     baseURL: process.env.BASE_URL ?? 'https://practicesoftwaretesting.com',
+    // Toolshop exposes a `data-test` contract → getByTestId('search-query') etc.
+    testIdAttribute: 'data-test',
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',
   },
